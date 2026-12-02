@@ -29,9 +29,9 @@ class RoadNetwork:
 def extract_road_mask(image_bgr: np.ndarray, scale: ScaleInfo) -> np.ndarray:
     """Segment asphalt/road surfaces using color, saturation, and morphology."""
     hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
-    # Roads are typically low-saturation, dark-to-mid value
-    lower = np.array([0, 0, 25], dtype=np.uint8)
-    upper = np.array([180, 55, 115], dtype=np.uint8)
+    # Asphalt roads are neutral/low-saturation gray, darker than urban ground/buildings
+    lower = np.array([0, 0, 20], dtype=np.uint8)
+    upper = np.array([180, 30, 85], dtype=np.uint8)
     mask = cv2.inRange(hsv, lower, upper)
 
     # Close small gaps (e.g. lane markings, shadows) scaled by image resolution

@@ -41,6 +41,7 @@ class Vehicle:
     vel_mps: float
     heading_rad: float
     lateral_offset_m: float
+    age_steps: int = 0
 
 
 @dataclass
@@ -82,8 +83,10 @@ def run_india_traffic_simulation(
         return []
 
     for _step in range(steps):
-        # 1. Spawn vehicles up to target_vehicles (high-volume Indian density)
-        while len(vehicles) < target_vehicles:
+        # 1. Spawn vehicles up to target_vehicles (with clearance check)
+        spawn_attempts = 0
+        while len(vehicles) < target_vehicles and spawn_attempts < 10:
+            spawn_attempts += 1
             path = valid_paths[int(rng.integers(0, len(valid_paths)))]
             if rng.random() < 0.5:
                 path = path[::-1].copy()
@@ -93,6 +96,15 @@ def run_india_traffic_simulation(
             lat_off = float(rng.uniform(-2.2, 2.2))
             normal = np.array([-np.sin(heading), np.cos(heading)])
             pos = p0 + normal * (lat_off * scale.pixels_per_meter)
+
+            # Skip spawning if another vehicle is too close to the spawn point
+            too_close = any(
+                np.linalg.norm((v.pos_px - pos) * scale.meters_per_pixel) < 7.0
+                for v in vehicles
+            )
+            if too_close:
+                continue
+
             vehicles.append(
                 Vehicle(
                     vid=next_vid,
@@ -142,7 +154,7 @@ def run_india_traffic_simulation(
                         brake = -min(vi.profile.max_decel_mps2, 2.5 / ttc)
                         accel = min(accel, brake)
 
-                        if ttc < 1.5:
+                        if ttc < 1.5 and vi.age_steps >= 5:
                             sev = float(np.clip((1.5 - ttc) / 1.5, 0.2, 1.0))
                             conflicts.append(
                                 ConflictEvent(
@@ -159,17 +171,18 @@ def run_india_traffic_simulation(
 
                 if d < min_gap:
                     accel = min(accel, -vi.profile.max_decel_mps2)
-                    conflicts.append(
-                        ConflictEvent(
-                            x_px=float(vi.pos_px[0]),
-                            y_px=float(vi.pos_px[1]),
-                            severity=1.0,
-                            kind="near_miss",
+                    if vi.age_steps >= 5:
+                        conflicts.append(
+                            ConflictEvent(
+                                x_px=float(vi.pos_px[0]),
+                                y_px=float(vi.pos_px[1]),
+                                severity=1.0,
+                                kind="near_miss",
+                            )
                         )
-                    )
 
             accels[i] = accel
-            if accel < -3.8:
+            if accel < -3.8 and vi.age_steps >= 5:
                 conflicts.append(
                     ConflictEvent(
                         x_px=float(vi.pos_px[0]),
@@ -182,6 +195,7 @@ def run_india_traffic_simulation(
         # 3. Integrate motion along path
         surviving: list[Vehicle] = []
         for i, v in enumerate(vehicles):
+            v.age_steps += 1
             v.vel_mps = float(np.clip(v.vel_mps + accels[i] * dt, 0.0, v.profile.desired_speed_mps * 1.15))
             step_px = v.vel_mps * dt * scale.pixels_per_meter
 
