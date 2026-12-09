@@ -56,7 +56,7 @@ def main() -> None:
     )
     print(f"[4/5] Simulated {args.steps} steps ({args.vehicles} vehicles): {len(conflicts)} conflict events")
 
-    report = analyze_risk(image_bgr.shape[:2], conflicts, scale)
+    report = analyze_risk(image_bgr.shape[:2], conflicts, scale, road_mask=network.mask)
     overlay_path = save_risk_overlay(image_bgr, report, out_dir / "risk_overlay.png")
     print(f"[5/5] Risk overlay saved: {overlay_path}")
     print(f"      Accident-prone area: {'YES' if report.is_accident_prone else 'NO'}")

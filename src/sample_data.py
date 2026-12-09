@@ -30,13 +30,26 @@ def generate_synthetic_satellite_image(
     asphalt = (52, 54, 58)
     lane_mark = (210, 210, 200)
 
-    # 1. East-West arterial road (width ~44 px = 11m at 0.25 m/px)
-    cv2.line(img, (0, 400), (size, 400), asphalt, thickness=44)
-    # 2. North-South road (width ~36 px = 9m)
-    cv2.line(img, (400, 0), (400, size), asphalt, thickness=36)
-    # 3. Diagonal curved merge road from bottom-left to East-West road
-    pts = np.array([[80, 740], [220, 560], [320, 440], [400, 400]], dtype=np.int32)
-    cv2.polylines(img, [pts], isClosed=False, color=asphalt, thickness=28)
+    # 1. East-West S-curve arterial road (width ~40 px = 10m at 0.25 m/px)
+    ew_pts = np.array(
+        [[0, 400], [180, 385], [320, 415], [480, 415], [620, 385], [size, 400]],
+        dtype=np.int32,
+    )
+    cv2.polylines(img, [ew_pts], isClosed=False, color=asphalt, thickness=40)
+
+    # 2. North-South road (width ~34 px = 8.5m)
+    cv2.line(img, (400, 0), (400, size), asphalt, thickness=34)
+
+    # 3. Central roundabout at (400, 408)
+    cv2.circle(img, (400, 408), 58, asphalt, thickness=28)
+    cv2.circle(img, (400, 408), 32, (65, 90, 62), -1)  # Green central island
+
+    # 4. Diagonal curved merge road from bottom-left into East-West arterial
+    merge_pts = np.array([[60, 740], [180, 590], [280, 465], [360, 415]], dtype=np.int32)
+    cv2.polylines(img, [merge_pts], isClosed=False, color=asphalt, thickness=26)
+
+    # 5. Narrower T-junction side street on top-right
+    cv2.line(img, (620, 120), (620, 385), asphalt, thickness=24)
 
     # Dashed centerlines
     for x in range(20, size, 30):

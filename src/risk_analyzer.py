@@ -34,10 +34,11 @@ def analyze_risk(
     image_shape: tuple[int, int],
     conflicts: list[ConflictEvent],
     scale: ScaleInfo,
-    sigma_m: float = 6.0,
-    hotspot_threshold: float = 0.55,
+    road_mask: np.ndarray | None = None,
+    sigma_m: float = 3.0,
+    hotspot_threshold: float = 0.50,
 ) -> RiskReport:
-    """Convert simulated conflict events into a spatial risk heatmap and hotspot list."""
+    """Convert simulated conflict events into a road-constrained risk heatmap and hotspot list."""
     h, w = image_shape[:2]
     grid = np.zeros((h, w), dtype=np.float32)
 
@@ -47,8 +48,11 @@ def analyze_risk(
         if 0 <= ix < w and 0 <= iy < h:
             grid[iy, ix] += ev.severity
 
-    sigma_px = max(3.0, sigma_m * scale.pixels_per_meter)
+    sigma_px = max(2.0, sigma_m * scale.pixels_per_meter)
     smooth = gaussian_filter(grid, sigma=sigma_px)
+
+    if road_mask is not None:
+        smooth = smooth * (road_mask > 0).astype(np.float32)
 
     max_val = float(np.max(smooth))
     if max_val > 0:
