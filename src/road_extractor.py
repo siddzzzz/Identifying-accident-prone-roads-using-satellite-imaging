@@ -26,13 +26,29 @@ class RoadNetwork:
     avg_width_m: float
 
 
-def extract_road_mask(image_bgr: np.ndarray, scale: ScaleInfo) -> np.ndarray:
-    """Segment asphalt/road surfaces using color, saturation, and morphology."""
-    hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
-    # Asphalt roads are neutral/low-saturation gray, darker than urban ground/buildings
-    lower = np.array([0, 0, 20], dtype=np.uint8)
-    upper = np.array([180, 30, 85], dtype=np.uint8)
-    mask = cv2.inRange(hsv, lower, upper)
+def extract_road_mask(
+    image_bgr: np.ndarray,
+    scale: ScaleInfo,
+    backend: str = "adaptive_lab",
+) -> np.ndarray:
+    """Segment road surfaces using shadow-robust LAB+CLAHE or optional SegFormer DL."""
+    if backend == "segformer":
+        try:
+            return _extract_road_mask_segformer(image_bgr)
+        except ImportError:
+            pass  # Fall back to adaptive_lab if torch/transformers not installed
+
+    # Convert to LAB: L=lightness, A/B=color opponent channels (neutral gray roads have A~128, B~128)
+    lab = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2LAB)
+    l_chan, a_chan, b_chan = cv2.split(lab)
+
+    # Normalize local illumination (handles shadows on real satellite imagery)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    l_norm = clahe.apply(l_chan)
+
+    # Neutrality (low chroma distance from gray 128,128) + road-like lightness
+    chroma = np.hypot(a_chan.astype(np.float32) - 128.0, b_chan.astype(np.float32) - 128.0)
+    mask = ((chroma < 6.0) & (l_norm >= 20) & (l_norm <= 90)).astype(np.uint8) * 255
 
     # Close small gaps (e.g. lane markings, shadows) scaled by image resolution
     k_close = max(5, int(round(2.0 * scale.pixels_per_meter)) | 1)
@@ -83,9 +99,35 @@ def _extract_paths_from_skeleton(skel: np.ndarray, min_len: int = 15) -> list[np
     return paths
 
 
-def build_road_network(image_bgr: np.ndarray, scale: ScaleInfo) -> RoadNetwork:
+def _extract_road_mask_segformer(image_bgr: np.ndarray) -> np.ndarray:
+    """Optional deep-learning road segmentation using HuggingFace SegFormer."""
+    import torch
+    from PIL import Image
+    from transformers import AutoImageProcessor, AutoModelForSemanticSegmentation
+
+    model_id = "nvidia/segformer-b0-finetuned-ade-512-512"
+    processor = AutoImageProcessor.from_pretrained(model_id)
+    model = AutoModelForSemanticSegmentation.from_pretrained(model_id)
+
+    image_rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
+    inputs = processor(images=Image.fromarray(image_rgb), return_tensors="pt")
+    with torch.no_grad():
+        logits = model(**inputs).logits
+    upsampled = torch.nn.functional.interpolate(
+        logits, size=image_bgr.shape[:2], mode="bilinear", align_corners=False
+    )
+    pred = upsampled.argmax(dim=1)[0].cpu().numpy()
+    # ADE20K class 6 = road, class 11 = sidewalk
+    return ((pred == 6) * 255).astype(np.uint8)
+
+
+def build_road_network(
+    image_bgr: np.ndarray,
+    scale: ScaleInfo,
+    backend: str = "adaptive_lab",
+) -> RoadNetwork:
     """Extract road mask, skeleton, widths, and traversable paths."""
-    mask = extract_road_mask(image_bgr, scale)
+    mask = extract_road_mask(image_bgr, scale, backend=backend)
     dist_px = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
     skel = _morphological_skeleton(mask)
     paths = _extract_paths_from_skeleton(skel)

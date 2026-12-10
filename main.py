@@ -21,6 +21,13 @@ def main() -> None:
     parser.add_argument("--lat", type=float, default=28.6139, help="Latitude in degrees (default: New Delhi).")
     parser.add_argument("--steps", type=int, default=300, help="Simulation steps.")
     parser.add_argument("--vehicles", type=int, default=45, help="Target concurrent vehicles (Indian heavy volume).")
+    parser.add_argument(
+        "--seg-backend",
+        type=str,
+        default="adaptive_lab",
+        choices=["adaptive_lab", "segformer"],
+        help="Road segmentation backend.",
+    )
     parser.add_argument("--out-dir", type=str, default="outputs", help="Directory for output images.")
     args = parser.parse_args()
 
@@ -41,7 +48,7 @@ def main() -> None:
     scale = resolve_scale(meters_per_pixel=args.mpp, zoom=args.zoom, latitude_deg=args.lat)
     print(f"[2/5] Scale calibrated: {scale.meters_per_pixel:.3f} m/px ({scale.source})")
 
-    network = build_road_network(image_bgr, scale)
+    network = build_road_network(image_bgr, scale, backend=args.seg_backend)
     cv2.imwrite(str(out_dir / "road_mask.png"), network.mask)
     print(
         f"[3/5] Extracted {len(network.paths_px)} road paths "
