@@ -42,6 +42,7 @@ class Vehicle:
     heading_rad: float
     lateral_offset_m: float
     age_steps: int = 0
+    wrong_side: bool = False
 
 
 @dataclass
@@ -94,6 +95,9 @@ def run_india_traffic_simulation(
             p0, p1 = path[0], path[1]
             heading = float(np.arctan2(p1[1] - p0[1], p1[0] - p0[0]))
             lat_off = float(rng.uniform(-2.2, 2.2))
+            wrong_side = profile.name == "two_wheeler" and rng.random() < 0.08
+            if wrong_side:
+                lat_off = -abs(lat_off) - 1.0  # Ride against traffic on opposite edge
             normal = np.array([-np.sin(heading), np.cos(heading)])
             pos = p0 + normal * (lat_off * scale.pixels_per_meter)
 
@@ -115,6 +119,7 @@ def run_india_traffic_simulation(
                     vel_mps=profile.desired_speed_mps * float(rng.uniform(0.6, 1.0)),
                     heading_rad=heading,
                     lateral_offset_m=lat_off,
+                    wrong_side=wrong_side,
                 )
             )
             next_vid += 1
@@ -135,6 +140,23 @@ def run_india_traffic_simulation(
             desired_v = vi.profile.desired_speed_mps
             accel = vi.profile.max_accel_mps2 * (1.0 - (vi.vel_mps / max(desired_v, 0.1)) ** 2)
 
+            # Local road width (roadside friction) & curve sight-distance factor
+            ix = int(np.clip(round(vi.pos_px[0]), 0, network.dist_transform_px.shape[1] - 1))
+            iy = int(np.clip(round(vi.pos_px[1]), 0, network.dist_transform_px.shape[0] - 1))
+            local_half_w_m = float(network.dist_transform_px[iy, ix]) * scale.meters_per_pixel
+            friction_factor = 1.25 if local_half_w_m < 4.0 else 1.0
+
+            # Sharp curve reduces sight distance -> higher TTC threshold
+            ttc_thresh = 2.2 * friction_factor
+            if vi.path_idx + 1 < len(vi.path):
+                v1 = vi.path[vi.path_idx] - vi.pos_px
+                v2 = vi.path[vi.path_idx + 1] - vi.path[vi.path_idx]
+                n1, n2 = np.linalg.norm(v1), np.linalg.norm(v2)
+                if n1 > 1e-3 and n2 > 1e-3:
+                    cos_a = float(np.clip(np.dot(v1, v2) / (n1 * n2), -1.0, 1.0))
+                    if cos_a < 0.85:  # Sharp bend / junction turn
+                        ttc_thresh *= 1.25
+
             # Check nearby vehicles
             diffs = positions_m - positions_m[i]
             dists = np.linalg.norm(diffs, axis=1)
@@ -149,13 +171,15 @@ def run_india_traffic_simulation(
                 min_gap = 0.5 * (vi.profile.length_m + vehicles[j].profile.length_m) + 1.2
                 if closing_speed > 0.2:
                     ttc = max(0.05, (d - min_gap) / closing_speed)
-                    if ttc < 2.2:
+                    if ttc < ttc_thresh:
                         # Harsh braking + potential lateral seepage
                         brake = -min(vi.profile.max_decel_mps2, 2.5 / ttc)
                         accel = min(accel, brake)
 
-                        if ttc < 1.5 and vi.age_steps >= 5:
-                            sev = float(np.clip((1.5 - ttc) / 1.5, 0.2, 1.0))
+                        if ttc < 1.5 * friction_factor and vi.age_steps >= 5:
+                            sev = float(np.clip((1.5 * friction_factor - ttc) / (1.5 * friction_factor), 0.2, 1.0))
+                            if vi.wrong_side or vehicles[j].wrong_side:
+                                sev = min(1.0, sev * 1.3)
                             conflicts.append(
                                 ConflictEvent(
                                     x_px=float(vi.pos_px[0]),
