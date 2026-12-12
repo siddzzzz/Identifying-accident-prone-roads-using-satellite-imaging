@@ -67,6 +67,7 @@ def main() -> None:
     overlay_path = save_risk_overlay(image_bgr, report, out_dir / "risk_overlay.png")
     print(f"[5/5] Risk overlay saved: {overlay_path}")
     print(f"      Accident-prone area: {'YES' if report.is_accident_prone else 'NO'}")
+    print(f"      Conflict breakdown: {report.counts_by_kind}")
     for i, hs in enumerate(report.hotspots, start=1):
         print(f"      Hotspot #{i}: (x={hs.x_px}, y={hs.y_px}) | risk={hs.risk_score:.2f}")
 

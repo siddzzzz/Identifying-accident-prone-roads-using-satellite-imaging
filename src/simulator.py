@@ -83,7 +83,12 @@ def run_india_traffic_simulation(
     if not valid_paths:
         return []
 
-    for _step in range(steps):
+    # Spatial occupancy map for Post-Encroachment Time (PET) in 2m x 2m cells
+    cell_size_m = 2.0
+    last_occupied: dict[tuple[int, int], tuple[int, float]] = {}
+
+    for step_idx in range(steps):
+        sim_time_s = step_idx * dt
         # 1. Spawn vehicles up to target_vehicles (with clearance check)
         spawn_attempts = 0
         while len(vehicles) < target_vehicles and spawn_attempts < 10:
@@ -216,10 +221,27 @@ def run_india_traffic_simulation(
                     )
                 )
 
-        # 3. Integrate motion along path
+        # 3. Integrate motion along path & log Post-Encroachment Time (PET)
         surviving: list[Vehicle] = []
         for i, v in enumerate(vehicles):
             v.age_steps += 1
+            if v.age_steps >= 5:
+                cx = int((v.pos_px[0] * scale.meters_per_pixel) // cell_size_m)
+                cy = int((v.pos_px[1] * scale.meters_per_pixel) // cell_size_m)
+                prev = last_occupied.get((cx, cy))
+                if prev is not None and prev[0] != v.vid:
+                    pet_s = sim_time_s - prev[1]
+                    if 0.0 < pet_s < 2.0:
+                        sev = float(np.clip((2.0 - pet_s) / 2.0, 0.25, 1.0))
+                        conflicts.append(
+                            ConflictEvent(
+                                x_px=float(v.pos_px[0]),
+                                y_px=float(v.pos_px[1]),
+                                severity=sev,
+                                kind="pet",
+                            )
+                        )
+                last_occupied[(cx, cy)] = (v.vid, sim_time_s)
             v.vel_mps = float(np.clip(v.vel_mps + accels[i] * dt, 0.0, v.profile.desired_speed_mps * 1.15))
             step_px = v.vel_mps * dt * scale.pixels_per_meter
 

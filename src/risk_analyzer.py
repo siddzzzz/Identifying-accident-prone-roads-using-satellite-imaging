@@ -1,6 +1,6 @@
 """Conflict aggregation, hotspot detection, and risk heatmap visualization."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 import cv2
 import numpy as np
@@ -28,6 +28,15 @@ class RiskReport:
     is_accident_prone: bool
     hotspots: list[Hotspot]
     heatmap: np.ndarray
+    counts_by_kind: dict[str, int] = field(default_factory=dict)
+
+
+CONFLICT_WEIGHTS: dict[str, float] = {
+    "near_miss": 1.0,
+    "pet": 0.9,
+    "ttc": 0.75,
+    "harsh_brake": 0.5,
+}
 
 
 def analyze_risk(
@@ -42,11 +51,13 @@ def analyze_risk(
     h, w = image_shape[:2]
     grid = np.zeros((h, w), dtype=np.float32)
 
+    counts_by_kind: dict[str, int] = {}
     for ev in conflicts:
+        counts_by_kind[ev.kind] = counts_by_kind.get(ev.kind, 0) + 1
         ix = int(round(ev.x_px))
         iy = int(round(ev.y_px))
         if 0 <= ix < w and 0 <= iy < h:
-            grid[iy, ix] += ev.severity
+            grid[iy, ix] += ev.severity * CONFLICT_WEIGHTS.get(ev.kind, 0.75)
 
     sigma_px = max(2.0, sigma_m * scale.pixels_per_meter)
     smooth = gaussian_filter(grid, sigma=sigma_px)
@@ -78,6 +89,7 @@ def analyze_risk(
         is_accident_prone=is_prone,
         hotspots=hotspots[:5],
         heatmap=norm_map,
+        counts_by_kind=counts_by_kind,
     )
 
 
