@@ -1,5 +1,6 @@
 """India-tuned heterogeneous microscopic traffic simulator."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import numpy as np
 
@@ -68,6 +69,7 @@ def run_india_traffic_simulation(
     dt: float = 0.2,
     target_vehicles: int = 45,
     seed: int = 42,
+    on_step: Callable[[int, list[Vehicle], list[ConflictEvent]], None] | None = None,
 ) -> list[ConflictEvent]:
     """Run an India-tuned high-volume traffic simulation and return conflict events."""
     if not network.paths_px:
@@ -89,6 +91,7 @@ def run_india_traffic_simulation(
 
     for step_idx in range(steps):
         sim_time_s = step_idx * dt
+        step_conflicts_start = len(conflicts)
         # 1. Spawn vehicles up to target_vehicles (with clearance check)
         spawn_attempts = 0
         while len(vehicles) < target_vehicles and spawn_attempts < 10:
@@ -266,5 +269,7 @@ def run_india_traffic_simulation(
             surviving.append(v)
 
         vehicles = surviving
+        if on_step is not None:
+            on_step(step_idx, vehicles, conflicts[step_conflicts_start:])
 
     return conflicts

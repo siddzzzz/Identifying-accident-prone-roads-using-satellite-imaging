@@ -10,6 +10,7 @@ from src.sample_data import generate_synthetic_satellite_image
 from src.scale import resolve_scale
 from src.simulator import run_india_traffic_simulation
 from src.tile_fetcher import fetch_satellite_patch
+from src.visualizer import SimulationRecorder
 
 
 def main() -> None:
@@ -31,6 +32,7 @@ def main() -> None:
         help="Road segmentation backend.",
     )
     parser.add_argument("--out-dir", type=str, default="outputs", help="Directory for output images.")
+    parser.add_argument("--save-video", action="store_true", help="Save animated simulation video (outputs/simulation.mp4).")
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)
@@ -62,12 +64,17 @@ def main() -> None:
         f"(avg width ~{network.avg_width_m:.1f} m)"
     )
 
+    recorder = SimulationRecorder(image_bgr, out_dir / "simulation.mp4") if args.save_video else None
     conflicts = run_india_traffic_simulation(
         network=network,
         scale=scale,
         steps=args.steps,
         target_vehicles=args.vehicles,
+        on_step=recorder.record_step if recorder else None,
     )
+    if recorder is not None:
+        vid_path = recorder.close()
+        print(f"      Simulation video saved: {vid_path}")
     print(f"[4/5] Simulated {args.steps} steps ({args.vehicles} vehicles): {len(conflicts)} conflict events")
 
     report = analyze_risk(image_bgr.shape[:2], conflicts, scale, road_mask=network.mask)
