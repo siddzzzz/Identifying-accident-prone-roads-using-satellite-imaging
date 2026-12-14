@@ -9,6 +9,7 @@ from src.road_extractor import build_road_network
 from src.sample_data import generate_synthetic_satellite_image
 from src.scale import resolve_scale
 from src.simulator import run_india_traffic_simulation
+from src.tile_fetcher import fetch_satellite_patch
 
 
 def main() -> None:
@@ -19,6 +20,7 @@ def main() -> None:
     parser.add_argument("--mpp", type=float, default=None, help="Scale in meters per pixel (GSD).")
     parser.add_argument("--zoom", type=int, default=None, help="Web Mercator zoom level (if --mpp omitted).")
     parser.add_argument("--lat", type=float, default=28.6139, help="Latitude in degrees (default: New Delhi).")
+    parser.add_argument("--lon", type=float, default=None, help="Longitude in degrees (fetches live satellite tile).")
     parser.add_argument("--steps", type=int, default=300, help="Simulation steps.")
     parser.add_argument("--vehicles", type=int, default=45, help="Target concurrent vehicles (Indian heavy volume).")
     parser.add_argument(
@@ -34,12 +36,17 @@ def main() -> None:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    if args.image is None:
-        img_path = generate_synthetic_satellite_image(out_dir / "sample_satellite.png")
-        print(f"[1/5] Generated synthetic satellite image: {img_path}")
-    else:
+    if args.image is not None:
         img_path = Path(args.image)
         print(f"[1/5] Loaded satellite image: {img_path}")
+    elif args.lon is not None:
+        zoom = args.zoom if args.zoom is not None else 18
+        img_path = fetch_satellite_patch(args.lat, args.lon, zoom=zoom, output_path=out_dir / "fetched_satellite.png")
+        args.zoom = zoom
+        print(f"[1/5] Fetched live satellite patch ({args.lat:.4f}, {args.lon:.4f}, z={zoom}): {img_path}")
+    else:
+        img_path = generate_synthetic_satellite_image(out_dir / "sample_satellite.png")
+        print(f"[1/5] Generated synthetic satellite image: {img_path}")
 
     image_bgr = cv2.imread(str(img_path))
     if image_bgr is None:
